@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Converter</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0a0a0a; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 40px 20px; color: #f0f0f0; }
+  h1 { font-size: 28px; font-weight: 600; margin-bottom: 8px; color: #6A42C2; }
+  .subtitle { color: #8e8e93; margin-bottom: 32px; font-size: 14px; }
+  .drop-zone { width: 100%; max-width: 600px; border: 2px dashed #48484a; border-radius: 16px; padding: 60px 20px; text-align: center; cursor: pointer; transition: all 0.2s; background: #1c1c1e; }
+  .drop-zone.dragover { border-color: #0a84ff; background: #1a2a3a; }
+  .drop-zone p { font-size: 16px; color: #8e8e93; }
+  .drop-zone .icon { font-size: 48px; margin-bottom: 12px; }
+  .controls { margin-top: 24px; display: flex; justify-content: space-between; width: 100%; max-width: 600px; gap: 16px; }
+  .control-panel { display: flex; flex-direction: column; gap: 10px; }
+  .control-panel.left { align-items: flex-start; }
+  .control-panel.right { align-items: flex-end; }
+  .control-group { display: flex; align-items: center; gap: 8px; }
+  .control-group label { font-size: 14px; color: #f0f0f0; white-space: nowrap; }
+  .control-group input[type="range"] { width: 140px; accent-color: #0a84ff; }
+  .control-group .val { font-weight: 600; min-width: 36px; text-align: center; font-size: 14px; }
+  .control-group select, .control-group input[type="number"] { background: #1c1c1e; color: #f0f0f0; border: 1px solid #48484a; border-radius: 6px; padding: 6px 8px; font-size: 13px; }
+  .control-group input[type="number"] { width: 70px; }
+  .size-inputs { display: flex; align-items: center; gap: 4px; }
+  .size-inputs span { color: #8e8e93; font-size: 13px; }
+  .results { width: 100%; max-width: 600px; margin-top: 32px; display: flex; flex-direction: column; gap: 12px; }
+  .result-card { background: #1c1c1e; border-radius: 12px; padding: 16px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+  .result-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+  .result-name { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #f0f0f0; }
+  .result-meta { font-size: 12px; color: #8e8e93; }
+  .result-meta .saved { color: #30d158; font-weight: 600; }
+  .btn-download { background: #0a84ff; color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background 0.2s; }
+  .btn-download:hover { background: #0070e0; }
+  .btn-zip { margin-top: 16px; background: #30d158; color: #fff; border: none; border-radius: 10px; padding: 12px 24px; font-size: 15px; font-weight: 500; cursor: pointer; transition: background 0.2s; }
+  .btn-zip:hover { background: #28b84c; }
+  .btn-zip:disabled { background: #48484a; cursor: not-allowed; }
+  .summary { margin-top: 24px; text-align: center; font-size: 13px; color: #8e8e93; }
+  input[type="file"] { display: none; }
+</style>
+</head>
+<body>
+
+<h1>Image Converter</h1>
+<p class="subtitle">PNG / JPG / JPEG / BMP / GIF / TIFF / SVG / AVIF / ICO をドラッグ＆ドロップ</p>
+
+<div class="control-group" style="margin-bottom: 20px;">
+  <label>変換形式:</label>
+  <select id="outputFormat">
+    <option value="webp">WebP</option>
+    <option value="png">PNG</option>
+    <option value="jpeg">JPEG</option>
+  </select>
+</div>
+
+<div class="drop-zone" id="dropZone">
+  <div class="icon">📁</div>
+  <p>ここに画像をドロップ、またはクリックして選択</p>
+</div>
+<input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/bmp,image/tiff,image/svg+xml,image/avif,image/x-icon,image/webp" multiple>
+
+<div class="controls">
+  <div class="control-panel left">
+    <div class="control-group">
+      <label>サイズ:</label>
+    </div>
+    <div class="control-group">
+      <div class="size-inputs">
+        <input type="number" id="resizeW" placeholder="横" min="1"> <span>x</span>
+        <input type="number" id="resizeH" placeholder="縦" min="1"> <span>px</span>
+      </div>
+    </div>
+    <div class="control-group">
+      <label style="font-size:12px;"><input type="checkbox" id="lockAspect" checked> 縦横比固定</label>
+    </div>
+    <div class="control-group">
+      <span style="font-size:11px; color:#8e8e93;">空欄 = 原寸</span>
+    </div>
+  </div>
+  <div class="control-panel right">
+    <div class="control-group">
+      <label>重さ:</label>
+      <select id="sizeLimit">
+        <option value="0">制限なし</option>
+        <option value="50">50KB以下</option>
+        <option value="100">100KB以下</option>
+        <option value="200">200KB以下</option>
+        <option value="300">300KB以下</option>
+        <option value="500">500KB以下</option>
+        <option value="1024">1MB以下</option>
+        <option value="custom">カスタム</option>
+      </select>
+    </div>
+    <div class="control-group" id="customSizeWrap" style="display:none;">
+      <input type="number" id="customSize" min="1" placeholder="KB" style="width:80px;"> <span style="color:#8e8e93; font-size:13px;">KB</span>
+    </div>
+    <div class="control-group">
+      <label style="font-size:12px; color:#8e8e93;">品質: <span id="qualityVal">80</span>%</label>
+    </div>
+  </div>
+</div>
+
+<div class="results" id="results"></div>
+<div style="text-align:center; width:100%; max-width:600px;" id="allBtnWrap"></div>
+<div class="summary" id="summary"></div>
+
+<script>
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const results = document.getElementById('results');
+const allBtnWrap = document.getElementById('allBtnWrap');
+const summary = document.getElementById('summary');
+const resizeW = document.getElementById('resizeW');
+const resizeH = document.getElementById('resizeH');
+const lockAspect = document.getElementById('lockAspect');
+const outputFormat = document.getElementById('outputFormat');
+const sizeLimitSelect = document.getElementById('sizeLimit');
+const customSizeWrap = document.getElementById('customSizeWrap');
+const customSizeInput = document.getElementById('customSize');
+let convertedFiles = [];
+
+sizeLimitSelect.addEventListener('change', () => {
+  customSizeWrap.style.display = sizeLimitSelect.value === 'custom' ? '' : 'none';
+});
+
+function getMaxBytes() {
+  const val = sizeLimitSelect.value;
+  if (val === '0') return 0;
+  if (val === 'custom') return (parseInt(customSizeInput.value) || 0) * 1024;
+  return parseInt(val) * 1024;
+}
+
+
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  handleFiles(e.dataTransfer.files);
+});
+fileInput.addEventListener('change', () => handleFiles(fileInput.files));
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+async function handleFiles(files) {
+  results.innerHTML = '';
+  convertedFiles = [];
+  allBtnWrap.innerHTML = '';
+  summary.textContent = '';
+
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) continue;
+    const webp = await convertImage(file);
+    convertedFiles.push(webp);
+    addResultCard(webp);
+  }
+
+  if (convertedFiles.length > 0) {
+    const totalOriginal = convertedFiles.reduce((s, f) => s + f.originalSize, 0);
+    const totalNew = convertedFiles.reduce((s, f) => s + f.newSize, 0);
+    const totalSaved = ((1 - totalNew / totalOriginal) * 100).toFixed(1);
+    summary.textContent = `${convertedFiles.length}件 | ${formatSize(totalOriginal)} → ${formatSize(totalNew)}（-${totalSaved}%）`;
+
+    const btn = document.createElement('button');
+    btn.className = 'btn-zip';
+    const fmtLabel = outputFormat.value.toUpperCase();
+    btn.textContent = convertedFiles.length === 1
+      ? `${fmtLabel}をダウンロード`
+      : `ZIPでまとめてダウンロード（${convertedFiles.length}件）`;
+    btn.addEventListener('click', () => {
+      if (convertedFiles.length === 1) {
+        downloadFile(convertedFiles[0].url, convertedFiles[0].name);
+      } else {
+        downloadAsZip();
+      }
+    });
+    allBtnWrap.appendChild(btn);
+  }
+}
+
+function getResizedDimensions(natW, natH) {
+  const tw = parseInt(resizeW.value) || 0;
+  const th = parseInt(resizeH.value) || 0;
+  if (!tw && !th) return { w: natW, h: natH };
+  if (tw && !th) return { w: tw, h: Math.round(natH * (tw / natW)) };
+  if (!tw && th) return { w: Math.round(natW * (th / natH)), h: th };
+  if (lockAspect.checked) {
+    const ratio = Math.min(tw / natW, th / natH);
+    return { w: Math.round(natW * ratio), h: Math.round(natH * ratio) };
+  }
+  return { w: tw, h: th };
+}
+
+function convertImage(file) {
+  const fmt = outputFormat.value;
+  const mimeType = 'image/' + fmt;
+  const ext = fmt === 'jpeg' ? '.jpg' : '.' + fmt;
+  const maxBytes = getMaxBytes();
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = async () => {
+      const { w, h } = getResizedDimensions(img.naturalWidth, img.naturalHeight);
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+
+      const toBlob = (q) => new Promise(r => canvas.toBlob(r, mimeType, q));
+      let quality = 0.80;
+      let blob = await toBlob(quality);
+
+      if (maxBytes > 0 && blob.size > maxBytes) {
+        let lo = 0.01, hi = 0.80;
+        for (let i = 0; i < 10; i++) {
+          quality = (lo + hi) / 2;
+          blob = await toBlob(quality);
+          if (blob.size > maxBytes) hi = quality;
+          else lo = quality;
+        }
+        quality = lo;
+        blob = await toBlob(quality);
+      }
+
+      const name = file.name.replace(/\.[^.]+$/, '') + ext;
+      document.getElementById('qualityVal').textContent = Math.round(quality * 100);
+      resolve({ name, url: URL.createObjectURL(blob), blob, originalSize: file.size, newSize: blob.size, width: w, height: h });
+    };
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function addResultCard({ name, url, originalSize, newSize, width, height }) {
+  const saved = ((1 - newSize / originalSize) * 100).toFixed(1);
+  const card = document.createElement('div');
+  card.className = 'result-card';
+  card.innerHTML = `
+    <div class="result-info">
+      <div class="result-name">${name}</div>
+      <div class="result-meta">${width}x${height} | ${formatSize(originalSize)} → ${formatSize(newSize)}　<span class="saved">-${saved}%</span></div>
+    </div>`;
+  const btn = document.createElement('button');
+  btn.className = 'btn-download';
+  btn.textContent = 'DL';
+  btn.addEventListener('click', () => downloadFile(url, name));
+  card.appendChild(btn);
+  results.appendChild(card);
+}
+
+async function downloadAsZip() {
+  const zipBtn = allBtnWrap.querySelector('.btn-zip');
+  zipBtn.disabled = true;
+  zipBtn.textContent = 'ZIP作成中...';
+
+  const zip = new JSZip();
+  for (const file of convertedFiles) {
+    zip.file(file.name, file.blob);
+  }
+  const content = await zip.generateAsync({ type: 'blob' });
+  const url = URL.createObjectURL(content);
+  downloadFile(url, 'webp_images.zip');
+
+  zipBtn.disabled = false;
+  zipBtn.textContent = `ZIPでまとめてダウンロード（${convertedFiles.length}件）`;
+}
+
+function downloadFile(url, name) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+}
+</script>
+</body>
+</html>
